@@ -27,6 +27,19 @@ const ToolProperties = () => {
     </Space>
   );
 
+  const renderStartPoseProps = () => (
+    <Space wrap>
+      <Input value={params.publish_topic} onChange={(e)=>updateToolParams('set_start_pose',{publish_topic:e.target.value})} placeholder="Publish Topic" style={{width:200}} />
+    </Space>
+  );
+
+  const renderClickedPointProps = () => (
+    <Space wrap>
+      <Input value={params.publish_topic} onChange={(e)=>updateToolParams('clicked_point',{publish_topic:e.target.value})} placeholder="Publish Topic" style={{width:200}} />
+      <span style={{fontSize:12}}>第一击=起点，第二击=终点，交替循环（与 RViz Publish Point 一致）</span>
+    </Space>
+  );
+
   const renderAddMissionPointProps = () => (
     <Space wrap>
       <Input value={params.publish_topic} onChange={(e)=>updateToolParams('add_mission_point',{publish_topic:e.target.value})} placeholder="Publish Topic" style={{width:200}} />
@@ -37,6 +50,8 @@ const ToolProperties = () => {
     <Card size="small" title="Tool Properties" style={{ marginBottom: 10 }}>
       {currentTool==='select_area' && renderSelectAreaProps()}
       {currentTool==='nav_goal' && renderNavGoalProps()}
+      {currentTool==='set_start_pose' && renderStartPoseProps()}
+      {currentTool==='clicked_point' && renderClickedPointProps()}
       {currentTool==='add_mission_point' && renderAddMissionPointProps()}
       {currentTool==='erase_points' && <div>Erase by click/box</div>}
       {currentTool==='measure' && <div>Measure distance/area</div>}

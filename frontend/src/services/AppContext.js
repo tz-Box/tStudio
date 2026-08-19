@@ -1,8 +1,12 @@
 import React, { createContext, useState, useEffect, useRef, useContext } from 'react'; // Import useContext
 import WebSocketManager from './WebSocketManager';
 import { tfManager } from './TFManager';
+import { traversableGrid } from './TraversableGridService';
 
 export const AppContext = createContext();
+
+// 后端连接时自动订阅的话题（ROSAdapter.connect 里写死），前端不展示接收日志
+const AUTO_SUBSCRIBED_TOPICS = new Set(['/tf', '/tf_static']);
 
 // Export the hook for easy consumption
 export const useAppContext = () => useContext(AppContext);
@@ -26,15 +30,24 @@ export const AppProvider = ({ children }) => {
   const [toolParams, setToolParams] = useState({
     select_area: { shape: 'rectangle', frame_id: 'map', publish_topic: '/selected_area', color: '#44aa44', step_x: 1.0, step_y: 1.0 },
     nav_goal: { frame_id: 'map', publish_topic: '/goal_pose', use_action: false },
+    set_start_pose: { frame_id: 'map', publish_topic: '/initialpose' },
+    clicked_point: { frame_id: 'map', publish_topic: '/clicked_point', snap_to_grid: true },
+    snap: { enabled: true },
     add_mission_point: { frame_id: 'map', publish_topic: '/mission_points' },
     erase_points: { frame_id: 'map' },
     measure: { frame_id: 'map' }
   });
   const [toolPreview, setToolPreview] = useState({ type: null, data: null });
+  // 体素吸附悬停预览：{x,y,z,color} | null
+  const [snapPreview, setSnapPreview] = useState(null);
   const [previewPublished, setPreviewPublished] = useState(false);
   const [missionPoints, setMissionPoints] = useState([]);
   const [selectedAreas, setSelectedAreas] = useState([]);
   const [navGoals, setNavGoals] = useState([]);
+  const [startPoses, setStartPoses] = useState([]);
+  // clicked_point 交替状态：'start' = 下一击为起点，'goal' = 下一击为终点（与规划器侧逻辑同步）
+  const [clickedPointNext, setClickedPointNext] = useState('start');
+  const [clickedPoints, setClickedPoints] = useState([]);
 
   // Add debug info function with message aggregation
   const addDebugInfo = (message, type = 'info') => {
@@ -61,6 +74,9 @@ export const AppProvider = ({ children }) => {
       // Sync subscribed topics from server snapshot (covers default /tf, /tf_static)
       if (Array.isArray(data.subscribed_topics)) {
         const initialSet = new Set(data.subscribed_topics);
+        // 同步更新 ref：服务端重放的各话题最近一帧紧随 connection_status 到达，
+        // 不能等 useEffect 异步同步，否则重放数据会因"未订阅"被丢弃
+        subscribedTopicsRef.current = initialSet;
         setSubscribedTopics(initialSet);
         setTopicDataCounts(prev => {
           const m = new Map(prev);
@@ -75,9 +91,13 @@ export const AppProvider = ({ children }) => {
         tfManager.updateTF(message.data);
         setTfFrames(new Map(tfManager.frames));
         setTfHierarchy(new Map(tfManager.frameHierarchy));
+        return; // TF 不进 sceneData / debug 日志（后端自动订阅，高频）
       }
       if (['/system_log','/rosout'].includes(message.topic)) {
         addDebugInfo(message.data.message, message.data.level);
+      } else if (message.topic === '/traversable_map') {
+        // 可通行格网格：仅供 3D 拾取吸附，不渲染（不进 sceneData，数据量大）
+        traversableGrid.updateFromMarkerArray(message.data);
       } else if (subscribedTopicsRef.current.has(message.topic)) {
         setSceneData(prev => ({ ...prev, [message.topic]: message }));
         setTopicDataCounts(prev => {
@@ -85,7 +105,7 @@ export const AppProvider = ({ children }) => {
           m.set(message.topic, (m.get(message.topic) || 0) + 1);
           return m;
         });
-      } else {
+      } else if (!AUTO_SUBSCRIBED_TOPICS.has(message.topic)) {
         addDebugInfo(`Data received on topic: ${message.topic}`, 'data');
       }
     };
@@ -208,6 +228,30 @@ export const AppProvider = ({ children }) => {
     wsManager.send({ type: 'tool_event', data: { type: 'nav_goal', data: { goals: navGoals.map(g => g.pose) }, params } });
     setNavGoals(prev => prev.map(g => ({ ...g, published: true })));
   };
+  const addStartPose = (pose) => {
+    setStartPoses([{ pose, published: false }]);
+  };
+  const clearStartPoses = () => {
+    setStartPoses([]);
+  };
+  const publishStartPoses = () => {
+    if (!startPoses.length) return;
+    const params = toolParams['set_start_pose'] || {};
+    wsManager.send({ type: 'tool_event', data: { type: 'set_start_pose', data: { poses: startPoses.map(s => s.pose) }, params } });
+    setStartPoses(prev => prev.map(s => ({ ...s, published: true })));
+  };
+  // 点击即发：每次点击立即发布 PointStamped 到 /clicked_point，并翻转下一击角色
+  const publishClickedPoint = (point) => {
+    const params = toolParams['clicked_point'] || {};
+    const role = clickedPointNext;
+    wsManager.send({ type: 'tool_event', data: { type: 'clicked_point', data: { points: [point] }, params } });
+    setClickedPoints(prev => [...prev.slice(-1), { point, role }]);
+    setClickedPointNext(role === 'start' ? 'goal' : 'start');
+  };
+  const resetClickedPointCycle = () => {
+    setClickedPointNext('start');
+    setClickedPoints([]);
+  };
 
   const clearAllToolsState = () => {
     setToolPreview({ type: null, data: null });
@@ -215,6 +259,10 @@ export const AppProvider = ({ children }) => {
     setMissionPoints([]);
     setSelectedAreas([]);
     setNavGoals([]);
+    setStartPoses([]);
+    setClickedPointNext('start');
+    setClickedPoints([]);
+    setSnapPreview(null);
   };
 
   const value = {
@@ -243,6 +291,8 @@ export const AppProvider = ({ children }) => {
     updateToolParams,
     toolPreview,
     setToolPreview,
+    snapPreview,
+    setSnapPreview,
     publishToolResult,
     previewPublished,
     clearToolPreview,
@@ -258,6 +308,14 @@ export const AppProvider = ({ children }) => {
     addNavGoal,
     clearNavGoals,
     publishNavGoals,
+    startPoses,
+    addStartPose,
+    clearStartPoses,
+    publishStartPoses,
+    clickedPointNext,
+    clickedPoints,
+    publishClickedPoint,
+    resetClickedPointCycle,
     clearAllToolsState,
   };
 

@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime
 from typing import Any
 
-from app_state import data_source_manager, manager
+from app_state import data_source_manager, manager, last_messages
 
 router = APIRouter()
 
@@ -25,8 +25,11 @@ async def subscribe_to_topic(request: TopicSubscriptionRequest):
     print(f"Received subscription request: topic={request.topic}, message_type={request.message_type}")
     
     success = await data_source_manager.subscribe_topic(request.topic, request.message_type)
-    
+
     if success:
+        # 清除缓存帧：确保新订阅者能收到该话题的首条数据
+        # （否则静态话题会因"内容与上次相同"被 on_data_received 跳过）
+        last_messages.pop(request.topic, None)
         await manager.broadcast({
             "type": "topic_subscribed",
             "topic": request.topic
@@ -41,6 +44,8 @@ async def unsubscribe_from_topic_by_query(topic: str = Query(...)):
     success = await data_source_manager.unsubscribe_topic(topic)
     
     if success:
+        # 退订后移除缓存帧，避免重放给新客户端时带出已退订话题的旧数据
+        last_messages.pop(topic, None)
         await manager.broadcast({
             "type": "topic_unsubscribed",
             "topic": topic
@@ -106,6 +111,16 @@ async def websocket_endpoint(websocket: WebSocket):
             }
         }
         await websocket.send_text(json.dumps(welcome_msg))
+
+        # 重放各话题最近一帧：新客户端（页面刷新/新开窗口）无需等待话题自身重发。
+        # 取快照遍历；重放期间若有并发广播先于旧帧送达，该话题会停在旧帧直到下次变化
+        # （窗口毫秒级且仅当内容恰在此时变化，可接受）。
+        for replay_topic, (_, message_text) in list(last_messages.items()):
+            try:
+                await websocket.send_text(message_text)
+            except Exception as e:
+                print(f"[WebSocket] 重放话题 {replay_topic} 失败: {e}")
+                break
 
         hb_task = asyncio.create_task(send_heartbeats())
         

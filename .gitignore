@@ -244,3 +244,5 @@ cython_debug/
 
 # ignore backend config test file
 backend/configs/active/test_suite_config.json
+# ZCode session files
+.zcode/

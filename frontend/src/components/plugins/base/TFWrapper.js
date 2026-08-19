@@ -12,6 +12,7 @@ import * as THREE from 'three';
  */
 function TFWrapper({ frameId, tfManager, children }) {
   const groupRef = useRef();
+  const warnedFramesRef = useRef(new Set());
 
   useFrame(() => {
     if (groupRef.current) {
@@ -24,10 +25,18 @@ function TFWrapper({ frameId, tfManager, children }) {
         groupRef.current.position.set(position.x, position.y, position.z);
         groupRef.current.quaternion.set(quaternion.x, quaternion.y, quaternion.z, quaternion.w);
         groupRef.current.visible = true;
+      } else if (!tfManager.frames || tfManager.frames.size === 0 || !tfManager.frames.has(frameId)) {
+        // 场景中没有任何 TF（或该 frame 不在 TF 树中）：常见于纯全局规划器场景，
+        // 消息 frame（如 'map'）即世界系，做 identity 回退，保持物体可见。
+        groupRef.current.position.set(0, 0, 0);
+        groupRef.current.quaternion.identity();
+        groupRef.current.visible = true;
       } else {
-        // 如果找不到变换，可以选择隐藏对象或保持在原位
-        console.warn(`Transform from ${fixedFrame} to ${frameId} not found.`);
-        // set visible false
+        // frame 存在但与根不可达（TF 断树/多根），隐藏并警告一次（避免高频刷屏）
+        if (!warnedFramesRef.current.has(frameId)) {
+          console.warn(`Transform from ${fixedFrame} to ${frameId} not found (frame exists but unreachable).`);
+          warnedFramesRef.current.add(frameId);
+        }
         groupRef.current.visible = false;
       }
     }

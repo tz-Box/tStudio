@@ -4,6 +4,7 @@ import { AppContext } from '../../services/AppContext';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Stats } from '@react-three/drei';
 import Scene3D from '../../components/Scene3D';
+import { traversableGrid } from '../../services/TraversableGridService';
 import * as THREE from 'three';
 
 THREE.Object3D.DEFAULT_UP = new THREE.Vector3(0, 0, 1);
@@ -52,7 +53,7 @@ export class Scene3DPlugin extends UIPanelPlugin {
 export default Scene3DPlugin;
   const PointerInteractor = () => {
     const { camera, gl } = useThree();
-  const { currentTool, setCurrentTool, setToolPreview, addMissionPoint, addSelectedArea, addNavGoal, addDebugInfo, toolPreview, clearToolPreview } = useContext(AppContext);
+  const { currentTool, setCurrentTool, setToolPreview, addMissionPoint, addSelectedArea, addNavGoal, addStartPose, publishClickedPoint, addDebugInfo, toolPreview, clearToolPreview, setSnapPreview } = useContext(AppContext);
   const raycasterRef = React.useRef(new THREE.Raycaster());
   const planeRef = React.useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
   const dragStartRef = React.useRef(null);
@@ -67,6 +68,25 @@ export default Scene3DPlugin;
     const raycaster = raycasterRef.current;
     raycaster.setFromCamera({ x, y }, camera);
     const pt = new THREE.Vector3();
+    // 优先：射线与可通行体素网格求交（多楼层/楼梯面真实 3D 吸附）
+    if (traversableGrid.hasData()) {
+      const origin = raycaster.ray.origin;
+      const direction = raycaster.ray.direction;
+      const hit = traversableGrid.raycast(
+        { x: origin.x, y: origin.y, z: origin.z },
+        { x: direction.x, y: direction.y, z: direction.z }
+      );
+      if (hit) {
+        return new THREE.Vector3(hit.x, hit.y, hit.z);
+      }
+      // 未命中体素：落到 z=0 平面，但 z 用该 (x,y) 列最近的格兜底
+      const flat = raycaster.ray.intersectPlane(planeRef.current, pt);
+      if (flat) {
+        const col = traversableGrid.pickColumn(pt.x, pt.y, 0);
+        if (col) return new THREE.Vector3(col.x, col.y, col.z);
+      }
+    }
+    // 无网格数据（未订阅 /traversable_map）：退回 z=0 平面
     raycaster.ray.intersectPlane(planeRef.current, pt);
     return pt;
   };
@@ -75,13 +95,20 @@ export default Scene3DPlugin;
     const handleDown = (e) => {
       if (currentTool === 'interact') return;
       const p = getPlanePoint(e);
-      if (currentTool === 'nav_goal') {
-        navStartRef.current = { x: p.x, y: p.y, z: p.z };
-        setToolPreview({ type: 'nav_goal', data: { start: { x: p.x, y: p.y, z: p.z }, end: { x: p.x, y: p.y, z: p.z }, yaw: 0 } });
-        addDebugInfo(`NavGoal start at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`, 'system');
+      if (currentTool === 'nav_goal' || currentTool === 'set_start_pose') {
+        navStartRef.current = { x: p.x, y: p.y, z: p.z, tool: currentTool };
+        setToolPreview({ type: currentTool, data: { start: { x: p.x, y: p.y, z: p.z }, end: { x: p.x, y: p.y, z: p.z }, yaw: 0 } });
+        addDebugInfo(`${currentTool === 'nav_goal' ? 'NavGoal' : 'StartPose'} start at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`, 'system');
       } else if (currentTool === 'add_mission_point') {
         addMissionPoint({ x: p.x, y: p.y, z: p.z });
         addDebugInfo(`Mission point added at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`, 'system');
+      } else if (currentTool === 'clicked_point') {
+        // 等价 RViz "Publish Point"：单击即发布 PointStamped，规划器侧起点/终点交替
+        // p 已经过体素吸附（getPlanePoint），z 为真实可通行格高度
+        // 单发模式：发布一次后立即切回 interact，再次使用需重新激活工具
+        publishClickedPoint({ x: p.x, y: p.y, z: p.z });
+        setSnapPreview(null);
+        setCurrentTool('interact');
       } else if (currentTool === 'select_area') {
         dragStartRef.current = { x: p.x, y: p.y, z: 0 };
         addDebugInfo(`SelectArea start at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`, 'system');
@@ -90,6 +117,10 @@ export default Scene3DPlugin;
 
     const handleMove = (e) => {
       const p = getPlanePoint(e);
+      // 点类工具激活时显示体素吸附悬停预览
+      if (['clicked_point', 'nav_goal', 'set_start_pose', 'add_mission_point'].includes(currentTool)) {
+        setSnapPreview({ x: p.x, y: p.y, z: p.z, color: '#ffdd44' });
+      }
       if (currentTool === 'select_area' && dragStartRef.current) {
         const a = dragStartRef.current;
         const b = { x: p.x, y: p.y, z: 0 };
@@ -100,12 +131,12 @@ export default Scene3DPlugin;
           { x: a.x, y: b.y, z: 0 },
         ];
         latestPreviewRef.current = { type: 'select_area', data: { polygon: poly } };
-      } else if (currentTool === 'nav_goal' && navStartRef.current) {
+      } else if ((currentTool === 'nav_goal' || currentTool === 'set_start_pose') && navStartRef.current) {
         const a = navStartRef.current;
         const dx = p.x - a.x;
         const dy = p.y - a.y;
         const yaw = Math.atan2(dy, dx);
-        latestPreviewRef.current = { type: 'nav_goal', data: { start: a, end: { x: p.x, y: p.y, z: p.z }, yaw } };
+        latestPreviewRef.current = { type: currentTool, data: { start: a, end: { x: p.x, y: p.y, z: p.z }, yaw } };
       } else {
         latestPreviewRef.current = null;
       }
@@ -139,8 +170,14 @@ export default Scene3DPlugin;
         const dx = p.x - a.x;
         const dy = p.y - a.y;
         const yaw = Math.atan2(dy, dx);
-        addNavGoal({ x: a.x, y: a.y, z: a.z || 0, yaw });
-        addDebugInfo(`NavGoal end at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}) yaw ${((yaw*180)/Math.PI).toFixed(1)}°`, 'system');
+        const pose = { x: a.x, y: a.y, z: a.z || 0, yaw };
+        if (a.tool === 'set_start_pose') {
+          addStartPose(pose);
+          addDebugInfo(`StartPose end at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}) yaw ${((yaw*180)/Math.PI).toFixed(1)}°`, 'system');
+        } else {
+          addNavGoal(pose);
+          addDebugInfo(`NavGoal end at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}) yaw ${((yaw*180)/Math.PI).toFixed(1)}°`, 'system');
+        }
         clearToolPreview();
         navStartRef.current = null;
         setCurrentTool('interact');
@@ -155,7 +192,7 @@ export default Scene3DPlugin;
       gl.domElement.removeEventListener('pointermove', handleMove);
       gl.domElement.removeEventListener('pointerup', handleUp);
     };
-  }, [camera, gl, currentTool, setToolPreview, setCurrentTool, addMissionPoint, addSelectedArea, addNavGoal, addDebugInfo, clearToolPreview]);
+  }, [camera, gl, currentTool, setToolPreview, setCurrentTool, addMissionPoint, addSelectedArea, addNavGoal, addStartPose, publishClickedPoint, addDebugInfo, clearToolPreview, setSnapPreview]);
 
   return null;
 };

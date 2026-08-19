@@ -82,18 +82,21 @@ class DataSourceManager:
         return True
     
     def get_connection_status(self) -> Dict[str, Any]:
-        """获取连接状态"""
+        """获取连接状态（subscribed_topics 供前端刷新/重连后恢复订阅集合，
+        否则重放的最近一帧会因'未订阅'被前端丢弃）"""
         if self.active_adapter and self.active_adapter.is_connected:
             return {
                 'connected': True,
                 'adapter': self.active_adapter_name,
                 'config': self.active_adapter.config,
+                'subscribed_topics': list(self.active_adapter.subscribed_topics.keys()),
             }
         else:
             return {
                 'connected': False,
                 'adapter': None,
                 'config': {},
+                'subscribed_topics': [],
             }
     
     async def get_available_topics(self) -> List[Dict[str, str]]:

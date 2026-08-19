@@ -137,25 +137,29 @@ class ROSAdapter(BaseAdapter):
             # 调用ROS服务获取话题列表
             topics_service = roslibpy.Service(self.ros, '/rosapi/topics', 'rosapi/Topics')
             topics_service.call(roslibpy.ServiceRequest(), callback, error_callback)
-            
+
             topics_response = await asyncio.wait_for(future, timeout=5.0)
-            
-            # 获取话题类型
+
+            # rosapi/Topics 响应自带 types 数组（与 topics 一一对应），直接使用；
+            # 仅当类型缺失时才回退到逐话题查询（避免 N+1 服务调用的巨大延迟）
+            names = topics_response.get('topics', [])
+            types = topics_response.get('types', [])
             result = []
-            for topic in topics_response.get('topics', []):
+            fallback = []
+            for i, topic in enumerate(names):
+                topic_type = types[i] if i < len(types) and types[i] else None
+                if topic_type:
+                    result.append({'name': topic, 'type': topic_type})
+                else:
+                    fallback.append(topic)
+
+            for topic in fallback:
                 try:
                     topic_type = await self._get_topic_type(topic)
-                    result.append({
-                        'name': topic,
-                        'type': topic_type or 'unknown'
-                    })
-                except Exception as e:
-                    print(f"Error getting type for topic {topic}: {e}")
-                    result.append({
-                        'name': topic,
-                        'type': 'unknown'
-                    })
-            
+                    result.append({'name': topic, 'type': topic_type or 'unknown'})
+                except Exception:
+                    result.append({'name': topic, 'type': 'unknown'})
+
             return result
             
         except Exception as e:
@@ -193,10 +197,13 @@ class ROSAdapter(BaseAdapter):
             # 创建订阅者
             listener = roslibpy.Topic(self.ros, topic, message_type)
             self.listeners[topic] = listener
-            
+
             # 订阅话题并绑定回调
             listener.subscribe(message_handler)
-            
+
+            # 记录订阅清单：get_connection_status 会带给前端用于刷新/重连后恢复订阅集合
+            self.subscribed_topics[topic] = message_type
+
             print(f"Subscribed to topic: {topic} with type {message_type}")
             return True
             
@@ -338,6 +345,41 @@ class ROSAdapter(BaseAdapter):
                     topic.publish(roslibpy.Message(msg))
                 topic.unadvertise()
                 return True
+            elif evt_type == 'set_start_pose':
+                poses = data.get('poses') or data.get('goals') or []
+                if not poses:
+                    topic.unadvertise()
+                    return False
+                frame_id = params.get('frame_id', 'map')
+                for g in poses:
+                    msg = {
+                        'header': {'frame_id': frame_id},
+                        'pose': {
+                            'pose': {
+                                'position': {'x': g.get('x', 0), 'y': g.get('y', 0), 'z': g.get('z', 0)},
+                                'orientation': self._yaw_to_quaternion(g.get('yaw', 0))
+                            },
+                            'covariance': [0.0] * 36
+                        }
+                    }
+                    topic.publish(roslibpy.Message(msg))
+                topic.unadvertise()
+                return True
+            elif evt_type == 'clicked_point':
+                # RViz "Publish Point" 等价物：起点/终点交替逻辑由规划器侧维护
+                pts = data.get('points') or ([data['point']] if data.get('point') else [])
+                if not pts:
+                    topic.unadvertise()
+                    return False
+                frame_id = params.get('frame_id', 'map')
+                for pt in pts:
+                    msg = {
+                        'header': {'frame_id': frame_id},
+                        'point': {'x': pt.get('x', 0), 'y': pt.get('y', 0), 'z': pt.get('z', 0)}
+                    }
+                    topic.publish(roslibpy.Message(msg))
+                topic.unadvertise()
+                return True
             elif evt_type == 'add_mission_point':
                 points = data.get('points') or []
                 frame_id = params.get('frame_id', 'map')
@@ -364,6 +406,10 @@ class ROSAdapter(BaseAdapter):
     def _get_ros_message_type(self, evt_type: str) -> Optional[str]:
         if evt_type == 'nav_goal':
             return 'geometry_msgs/PoseStamped'
+        if evt_type == 'set_start_pose':
+            return 'geometry_msgs/PoseWithCovarianceStamped'
+        if evt_type == 'clicked_point':
+            return 'geometry_msgs/PointStamped'
         if evt_type == 'add_mission_point':
             return 'geometry_msgs/PoseArray'
         return 'std_msgs/String'

@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Dict, Any
 
 # 导入共享对象
-from app_state import data_source_manager, manager
+from app_state import data_source_manager, manager, last_messages
 
 router = APIRouter()
 
@@ -31,8 +31,10 @@ async def get_adapter_config(adapter_name: str):
 async def connect_to_adapter(request: ConnectionRequest):
     """连接到数据源"""
     success = await data_source_manager.connect_adapter(request.adapter, request.config)
-    
+
     if success:
+        # 新会话：清空缓存帧，确保所有话题（含自动订阅的 /tf、/tf_static）重新广播
+        last_messages.clear()
         await manager.broadcast({
             "type": "connection_status",
             "data": data_source_manager.get_connection_status()

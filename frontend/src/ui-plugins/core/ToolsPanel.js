@@ -1,10 +1,10 @@
 import React, { useContext } from 'react';
 import { AppContext } from '../../services/AppContext';
 import { Button, Divider, Tooltip, InputNumber } from 'antd';
-import { AimOutlined, DeleteOutlined, SelectOutlined, SendOutlined, FlagOutlined, PlusCircleOutlined, ScissorOutlined, CloseCircleOutlined, LineOutlined } from '@ant-design/icons';
+import { AimOutlined, DeleteOutlined, SelectOutlined, SendOutlined, FlagOutlined, PlusCircleOutlined, ScissorOutlined, CloseCircleOutlined, LineOutlined, EnvironmentOutlined, PushpinOutlined } from '@ant-design/icons';
 
 const ToolsPanel = () => {
-  const { currentTool, setCurrentTool, publishToolResult, clearToolPreview, missionPoints, publishMissionPoints, clearMissionPoints, addDebugInfo, clearAllToolsState, publishSelectedAreas, publishNavGoals, selectedAreas, navGoals, toolParams, updateToolParams } = useContext(AppContext);
+  const { currentTool, setCurrentTool, publishToolResult, clearToolPreview, missionPoints, publishMissionPoints, clearMissionPoints, addDebugInfo, clearAllToolsState, publishSelectedAreas, publishNavGoals, publishStartPoses, clearStartPoses, clickedPointNext, resetClickedPointCycle, selectedAreas, navGoals, startPoses, toolParams, updateToolParams } = useContext(AppContext);
   const iconStyle = { width: 36, height: 36, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
   return (
     <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -29,6 +29,26 @@ const ToolsPanel = () => {
       </Tooltip>
       <Tooltip title={`Publish Goals (${navGoals.length})`}>
         <Button style={iconStyle} onClick={()=>{publishNavGoals(); addDebugInfo(`Publish ${navGoals.length} goals`,'system');}} disabled={!navGoals.length} icon={<SendOutlined />} />
+      </Tooltip>
+      <Tooltip title="Set Start Pose">
+        <Button style={iconStyle} type={currentTool==='set_start_pose'?'primary':'default'} onClick={()=>{setCurrentTool('set_start_pose'); addDebugInfo('Tool: Set Start Pose','system');}} icon={<EnvironmentOutlined />} />
+      </Tooltip>
+      <Tooltip title={`Publish Start (${startPoses.length})`}>
+        <Button style={iconStyle} onClick={()=>{publishStartPoses(); addDebugInfo(`Publish ${startPoses.length} start pose`,'system');}} disabled={!startPoses.length} icon={<SendOutlined />} />
+      </Tooltip>
+      <Tooltip title="Clear Start">
+        <Button style={iconStyle} onClick={()=>{clearStartPoses(); addDebugInfo('Clear start poses','system');}} disabled={!startPoses.length} icon={<CloseCircleOutlined />} />
+      </Tooltip>
+      <Tooltip title="Publish Point (clicked_point)：第一击=起点，第二击=终点，交替循环">
+        <Button style={iconStyle} type={currentTool==='clicked_point'?'primary':'default'} onClick={()=>{setCurrentTool('clicked_point'); addDebugInfo('Tool: Publish Point (next click = ' + clickedPointNext + ')','system');}} icon={<PushpinOutlined />} />
+      </Tooltip>
+      <Tooltip title={`Publish Point：下一击为 ${clickedPointNext === 'start' ? '起点 (Start)' : '终点 (Goal)'}`}>
+        <span style={{ fontSize: 12, color: clickedPointNext === 'start' ? '#22cc44' : '#ee3f22', minWidth: 52, textAlign: 'center' }}>
+          {clickedPointNext === 'start' ? '▶ Start' : '▶ Goal'}
+        </span>
+      </Tooltip>
+      <Tooltip title="重置交替（下一击回到起点）">
+        <Button style={iconStyle} onClick={()=>{resetClickedPointCycle(); addDebugInfo('Reset clicked_point cycle','system');}} icon={<CloseCircleOutlined />} />
       </Tooltip>
       <Divider type="vertical" />
       <Tooltip title="Add Mission Point">

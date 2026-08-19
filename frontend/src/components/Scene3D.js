@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 function Scene3D({ data }) {
   const [pluginManager, setPluginManager] = useState(null);
-  const { setScenePluginTemplates, setScenePluginsInitialized, vizConfigs, addDebugInfo, currentTool, toolPreview, setToolPreview, previewPublished, missionPoints, selectedAreas, navGoals, toolParams } = useContext(AppContext);
+  const { setScenePluginTemplates, setScenePluginsInitialized, vizConfigs, addDebugInfo, currentTool, toolPreview, setToolPreview, previewPublished, missionPoints, selectedAreas, navGoals, startPoses, clickedPoints, snapPreview, toolParams } = useContext(AppContext);
 
   // 初始化插件系统
   useEffect(() => {
@@ -70,6 +70,23 @@ function Scene3D({ data }) {
               <mesh position={[0.3,0,0.1]} rotation={[0,Math.PI/2,0]}>
                 <coneGeometry args={[0.1, 0.25, 16]} />
                 <meshStandardMaterial color={g.published ? '#44aa44' : '#ffaa00'} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      )}
+      {/* 已设定的 Start Poses 持续可见（绿色系区分 Nav Goal） */}
+      {startPoses && startPoses.length > 0 && (
+        <group>
+          {startPoses.map((s, i) => (
+            <group key={`start-${i}`} position={new THREE.Vector3(s.pose.x, s.pose.y, s.pose.z||0)} rotation={[0,0,s.pose.yaw||0]}>
+              <mesh position={[0,0,0]}>
+                <cylinderGeometry args={[0.05, 0.05, 0.2, 12]} />
+                <meshStandardMaterial color={s.published ? '#22cc66' : '#88ff88'} />
+              </mesh>
+              <mesh position={[0.3,0,0.1]} rotation={[0,Math.PI/2,0]}>
+                <coneGeometry args={[0.1, 0.25, 16]} />
+                <meshStandardMaterial color={s.published ? '#22cc66' : '#88ff88'} />
               </mesh>
             </group>
           ))}
@@ -148,6 +165,49 @@ function Scene3D({ data }) {
             </group>
           );
         })()
+      )}
+      {toolPreview?.type === 'set_start_pose' && toolPreview?.data?.start && toolPreview?.data?.end && (
+        (() => {
+          const s = toolPreview.data.start;
+          const e = toolPreview.data.end;
+          const yaw = toolPreview.data.yaw || 0;
+          return (
+            <group position={new THREE.Vector3(s.x, s.y, s.z||0)} rotation={[0,0,yaw]}>
+              <mesh position={[0.15,0,0]} rotation={[0,0,Math.PI/2]}>
+                <cylinderGeometry args={[0.05, 0.05, 0.3, 12]} />
+                <meshStandardMaterial color={'#88ff88'} />
+              </mesh>
+              <mesh position={[0.45,0,0]} rotation={[0,0,Math.PI/2]}>
+                <coneGeometry args={[0.1, 0.2, 16]} />
+                <meshStandardMaterial color={'#88ff88'} />
+              </mesh>
+              <line>
+                <bufferGeometry>
+                  <bufferAttribute attach="attributes-position" array={new Float32Array([0, 0, 0, e.x - s.x, e.y - s.y, 0])} itemSize={3} count={2} />
+                </bufferGeometry>
+                <lineBasicMaterial color={'#88ff88'} />
+              </line>
+            </group>
+          );
+        })()
+      )}
+      {/* clicked_point 已发布点：绿=起点 红=终点（与规划器 start/goal marker 颜色一致） */}
+      {clickedPoints && clickedPoints.length > 0 && (
+        <group>
+          {clickedPoints.map((c, i) => (
+            <mesh key={`cp-${i}`} position={new THREE.Vector3(c.point.x, c.point.y, (c.point.z||0) + 0.25)}>
+              <sphereGeometry args={[0.15, 14, 12]} />
+              <meshStandardMaterial color={c.role === 'start' ? '#22cc44' : '#ee3f22'} />
+            </mesh>
+          ))}
+        </group>
+      )}
+      {/* 体素吸附悬停指示：工具激活时鼠标吸附点实时预览 */}
+      {snapPreview && (
+        <mesh position={new THREE.Vector3(snapPreview.x, snapPreview.y, snapPreview.z)}>
+          <boxGeometry args={[0.22, 0.22, 0.22]} />
+          <meshStandardMaterial color={snapPreview.color || '#ffdd44'} transparent opacity={0.85} />
+        </mesh>
       )}
       {missionPoints && missionPoints.length > 0 && (
         <group>
