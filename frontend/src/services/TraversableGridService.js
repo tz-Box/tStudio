@@ -13,6 +13,15 @@
 
 const VOXEL_SIZE = 0.2; // 与 Pcd2OctomapConverter 分辨率一致（pcd2octomap_converter.h:95）
 
+// 数值体素 key：三轴各 17bit（±65536 格 = ±13km@0.2m），整体 < 2^53 浮点精确整数。
+// 比字符串 key（`${ix},${iy},${iz}`）省去几十万次字符串分配
+const AXIS_SPAN = 1 << 17;
+const AXIS_OFFSET = AXIS_SPAN >> 1;
+const vkey = (ix, iy, iz) =>
+  (ix + AXIS_OFFSET) * AXIS_SPAN * AXIS_SPAN +
+  (iy + AXIS_OFFSET) * AXIS_SPAN +
+  (iz + AXIS_OFFSET);
+
 export class TraversableGridService {
   constructor() {
     this.voxels = new Set();      // "ix,iy,iz" -> true
@@ -41,7 +50,7 @@ export class TraversableGridService {
         const ix = Math.floor(pts[i].x / VOXEL_SIZE);
         const iy = Math.floor(pts[i].y / VOXEL_SIZE);
         const iz = Math.floor(pts[i].z / VOXEL_SIZE);
-        next.add(`${ix},${iy},${iz}`);
+        next.add(vkey(ix, iy, iz));
         count++;
         if (pts[i].z < minZ) minZ = pts[i].z;
         if (pts[i].z > maxZ) maxZ = pts[i].z;
@@ -60,7 +69,7 @@ export class TraversableGridService {
   }
 
   _has(ix, iy, iz) {
-    return this.voxels.has(`${ix},${iy},${iz}`);
+    return this.voxels.has(vkey(ix, iy, iz));
   }
 
   /** 格心世界坐标 */

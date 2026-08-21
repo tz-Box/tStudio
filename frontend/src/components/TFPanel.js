@@ -54,11 +54,11 @@ function TFPanel() {
   // 当选择的frame变化时，更新面板上的显示值
   useEffect(() => {
     if (selectedFrame) {
-      const frameObject = tfManager.getFrameObject(selectedFrame);
-      if (frameObject) {
+      const frameData = tfManager.frames.get(selectedFrame);
+      if (frameData?.transform) {
         setManualTransform({
-          position: { ...frameObject.position },
-          rotation: { ...frameObject.quaternion },
+          position: { ...frameData.transform.translation },
+          rotation: { ...frameData.transform.rotation },
         });
       }
     } else {
@@ -83,24 +83,15 @@ function TFPanel() {
     };
     setManualTransform(newTransform);
 
-    // 直接应用变换到场景对象
+    // 写回 tfManager 的变换缓冲：Frame 组件的 useFrame 每帧从中读取，下一帧即生效
+    //（注意：后续 /tf 消息到达时会覆盖手动修改）
     if (selectedFrame) {
-      const frameObject = tfManager.getFrameObject(selectedFrame);
-      if (frameObject) {
-        frameObject.position.set(
-          newTransform.position.x,
-          newTransform.position.y,
-          newTransform.position.z
-        );
-        // 注意：这里直接设置四元数，如果输入是欧拉角需要转换
-        // 为简单起见，我们假设直接输入四元数或位置
-        if (type === 'rotation') {
-            frameObject.quaternion.set(
-                newTransform.rotation.x,
-                newTransform.rotation.y,
-                newTransform.rotation.z,
-                newTransform.rotation.w
-            );
+      const frameData = tfManager.frames.get(selectedFrame);
+      if (frameData?.transform) {
+        if (type === 'position') {
+          Object.assign(frameData.transform.translation, newTransform.position);
+        } else {
+          Object.assign(frameData.transform.rotation, newTransform.rotation);
         }
       }
     }

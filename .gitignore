@@ -246,3 +246,6 @@ cython_debug/
 backend/configs/active/test_suite_config.json
 # ZCode session files
 .zcode/
+
+# Local AI assistant config
+.claude/

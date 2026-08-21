@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Any
 
-import sys, os, json, hashlib, asyncio
+import sys, os, json, hashlib, asyncio, uuid
 sys.path.append(".")
 # 从 app_state 导入共享实例和回调所需的模块
 from app_state import manager, data_source_manager, last_messages
@@ -20,27 +20,29 @@ app.add_middleware(
 )
 
 # --- 数据回调 ---
-def _compute_fingerprint(data: Any):
-    """在 worker 线程中计算内容指纹（数 MB 的 json.dumps 不能阻塞事件循环）"""
-    try:
-        # 只对实际消息内容做指纹（信封里的 timestamp 每次都变，须排除）
-        return hashlib.md5(
-            json.dumps(data.get('data'), sort_keys=True, default=str).encode('utf-8')
-        ).hexdigest()
-    except Exception:
-        return None
+def _serialize_update(topic: str, data: Any):
+    """在 worker 线程中执行：指纹与广播文本共用一次序列化。
+    大地图消息（数 MB）原先要 dumps 两遍（指纹那遍还带 sort_keys，更慢），
+    现在 payload 只 dumps 一遍，用一次性随机哨兵占位后拼回信封。
+    注意：指纹基于未排序的序列化结果，rosbridge 对同构消息的键序稳定，
+    连续两帧内容相同时文本亦相同，去重依然成立。"""
+    payload_text = json.dumps(data.get('data'), default=str)
+    fingerprint = hashlib.md5(payload_text.encode('utf-8')).hexdigest()
+    sentinel = uuid.uuid4().hex  # 每次调用随机生成，不会与真实内容碰撞
+    envelope = {k: v for k, v in data.items() if k != 'data'}
+    envelope['data'] = sentinel
+    message_text = json.dumps(
+        {"type": "data_update", "topic": topic, "data": envelope}, default=str
+    ).replace(f'"{sentinel}"', payload_text, 1)
+    return fingerprint, message_text
 
 async def on_data_received(topic: str, data: Any):
     """数据接收回调, 内容未变则跳过广播；有变化时缓存信封文本供新客户端重放"""
     # 大消息的序列化移到线程池，事件循环保持响应，路径等小消息不被排队阻塞
-    fingerprint = await asyncio.to_thread(_compute_fingerprint, data)
+    fingerprint, message_text = await asyncio.to_thread(_serialize_update, topic, data)
     cached = last_messages.get(topic)
     if fingerprint is not None and cached is not None and cached[0] == fingerprint:
         return  # 内容与上次相同，跳过广播（静态地图周期重发）
-    message_text = await asyncio.to_thread(
-        json.dumps,
-        {"type": "data_update", "topic": topic, "data": data},
-    )
     # 先更新缓存再广播：去重判断与新客户端重放都以最新一帧为准
     last_messages[topic] = (fingerprint, message_text)
     await manager.broadcast_text(message_text)

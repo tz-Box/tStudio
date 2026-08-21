@@ -6,6 +6,31 @@ class WebSocketManager {
     this.maxReconnectAttempts = 5;
     this.reconnectInterval = 3000;
     this.connectionState = 'disconnected'; // 添加连接状态跟踪
+    this.parseWorker = null; // 懒创建的消息解析 worker（null=未创建, false=创建失败回退主线程）
+  }
+
+  // 大消息（数 MB 的地图）的 JSON.parse 在 worker 线程执行，主线程渲染循环不被阻塞。
+  // 单 worker 天然 FIFO，解析结果按消息到达顺序回传，事件顺序与主线程解析时一致
+  _ensureParseWorker() {
+    if (this.parseWorker !== null) {
+      return this.parseWorker;
+    }
+    try {
+      const worker = new Worker(new URL('./wsParse.worker.js', import.meta.url));
+      worker.onmessage = (e) => {
+        const { message, error, text } = e.data;
+        if (error) {
+          console.error('[WebSocket] ❌ 消息解析失败:', error, '原始数据:', text);
+          return;
+        }
+        this.emit(message.type, message.data || message);
+      };
+      this.parseWorker = worker;
+    } catch (error) {
+      console.warn('[WebSocket] ⚠️ 解析 Worker 创建失败，回退主线程解析:', error);
+      this.parseWorker = false;
+    }
+    return this.parseWorker;
   }
 
   // 连接到WebSocket服务器
@@ -37,11 +62,16 @@ class WebSocketManager {
       };
       
       this.ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          this.emit(message.type, message.data || message);
-        } catch (error) {
-          console.error('[WebSocket] ❌ 消息解析失败:', error, '原始数据:', event.data);
+        const worker = this._ensureParseWorker();
+        if (worker) {
+          worker.postMessage({ text: event.data });
+        } else {
+          try {
+            const message = JSON.parse(event.data);
+            this.emit(message.type, message.data || message);
+          } catch (error) {
+            console.error('[WebSocket] ❌ 消息解析失败:', error, '原始数据:', event.data);
+          }
         }
       };
       

@@ -87,11 +87,16 @@ export const AppProvider = ({ children }) => {
       addDebugInfo(`Connection status updated: ${data.connected ? 'Connected' : 'Disconnected'} to ${data.adapter}`, 'system');
     };
     const handleDataUpdate = (message) => {
-      if (message.topic === '/tf' || message.topic === '/tf_static' || message.message_type === 'tf2_msgs/TFMessage') {
+      // ROS2 的类型是 tf2_msgs/msg/TFMessage，归一化后再比较
+      const msgType = typeof message.message_type === 'string' ? message.message_type.replace('/msg/', '/') : message.message_type;
+      if (message.topic === '/tf' || message.topic === '/tf_static' || msgType === 'tf2_msgs/TFMessage') {
         tfManager.updateTF(message.data);
         setTfFrames(new Map(tfManager.frames));
         setTfHierarchy(new Map(tfManager.frameHierarchy));
-        return; // TF 不进 sceneData / debug 日志（后端自动订阅，高频）
+        // TF 实时刷新由 tfManager 驱动（Frame 的 useFrame 每帧读取最新变换 + on('update') 重建树结构），
+        // sceneData 仅首次插入一次用于挂载 TFWorldView，避免高频 setSceneData 重渲染整个场景
+        setSceneData(prev => ('/tf' in prev || '/tf_static' in prev) ? prev : { ...prev, [message.topic]: message });
+        return; // TF 不进 debug 日志（后端自动订阅，高频）
       }
       if (['/system_log','/rosout'].includes(message.topic)) {
         addDebugInfo(message.data.message, message.data.level);

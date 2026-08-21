@@ -41,18 +41,21 @@ function InstanceList({ marker, stride, geometryKind, configOpacity }) {
   const meshRef = useRef();
 
   const instances = useMemo(() => {
-    const pts = (marker.points || []).filter((_, i) => i % stride === 0);
-    const colors = (marker.colors || []);
-    const items = [];
+    const raw = marker.points || [];
+    // stride=1 时跳过 filter 拷贝（几十万点的地图场景）
+    const pts = stride === 1 ? raw : raw.filter((_, i) => i % stride === 0);
+    const colors = marker.colors || [];
+    // 无逐点颜色时所有实例共用一个 Color，避免几十万次 new THREE.Color
+    const sharedColor = colors.length ? null : markerColor(marker, '#aaaaaa');
+    const items = new Array(pts.length);
     for (let i = 0; i < pts.length; i++) {
-      const ci = i * stride;
-      const perVertex = colors.length ? colors[ci] : null;
-      items.push({
+      const perVertex = colors.length ? colors[i * stride] : null;
+      items[i] = {
         pos: [pts[i].x || 0, pts[i].y || 0, pts[i].z || 0],
         color: perVertex && typeof perVertex.r === 'number'
           ? new THREE.Color(perVertex.r, perVertex.g, perVertex.b)
-          : markerColor(marker, '#aaaaaa'),
-      });
+          : sharedColor,
+      };
     }
     return items;
   }, [marker, stride]);
