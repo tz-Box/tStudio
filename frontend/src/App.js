@@ -6,6 +6,7 @@ import registry from './ui-plugins';
 import { AppProvider } from './services/AppContext';
 import ParameterService from './services/ParameterService';
 import SaveLayoutDialog from './components/SaveLayoutDialog';
+import FileMenu from './components/FileMenu';
 
 import 'flexlayout-react/style/dark.css';
 import './App.css';
@@ -251,6 +252,7 @@ const App = () => {
         <div className="app-container">
           <div className="app-menu-bar">
             <Space>
+              <FileMenu />
               <Dropdown overlay={layoutMenu} trigger={['click']}>
                 <Button>
                   Layout {hasUnsavedChanges && '*'} <DownOutlined />

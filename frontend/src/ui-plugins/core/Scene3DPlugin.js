@@ -4,6 +4,7 @@ import { AppContext } from '../../services/AppContext';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Stats } from '@react-three/drei';
 import Scene3D from '../../components/Scene3D';
+import LocalMapOverlay from '../../components/LocalMapOverlay';
 import { traversableGrid } from '../../services/TraversableGridService';
 import * as THREE from 'three';
 
@@ -13,6 +14,8 @@ const World = ({ data }) => {
   return (
     <group>
       <Scene3D data={data} />
+      {/* 本地 PCD 地图叠加：挂场景根，原点与世界原点对齐（无 TF） */}
+      <LocalMapOverlay />
       <group rotation={[-Math.PI / 2, 0, 0]}>
         <gridHelper args={[60, 60, '#333', '#333']} />
         <mesh position={[0, 0, 0]}>
