@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import { Line } from '@react-three/drei';
 import { VisualizationPlugin } from '../base/VisualizationPlugin';
 import TFWrapper from '../base/TFWrapper';
+import { GLOBAL_ROUTE_TOPIC } from '../../../services/AppContext';
 
 function PathLine({ data, config }) {
   const zOffset = config?.z_offset?.__value__ ?? 0;
   const lineWidth = config?.line_width?.__value__ ?? 4;
-  const lineColor = config?.line_color?.__value__ ?? '#ff2d95';
+  const lineColor = config?.line_color?.__value__ ?? '#22cc44';
 
   // 三元组点数组（应用 z 视觉抬高，不修改原始数据）
   const points = useMemo(() => {
@@ -52,7 +53,9 @@ export class PathPlugin extends VisualizationPlugin {
   }
 
   render(topic, type, data, frameId, tfManager, config) {
-    const displayConfig = config || PathPlugin.getConfigTemplate();
+    // 无用户配置时按话题选默认模板：全局路径（服务拉取）橙色+拓扑点，订阅的规划路径绿色
+    const displayConfig = config
+      || (topic === GLOBAL_ROUTE_TOPIC ? PathPlugin.getGlobalRouteConfigTemplate() : PathPlugin.getConfigTemplate());
     return (
       <TFWrapper frameId={frameId} tfManager={tfManager}>
         <PathLine data={data} config={displayConfig} />
@@ -62,7 +65,7 @@ export class PathPlugin extends VisualizationPlugin {
 
   static getConfigTemplate() {
     return {
-      line_color: { __value__: '#ff2d95', __metadata__: { type: 'color' } },
+      line_color: { __value__: '#22cc44', __metadata__: { type: 'color' } },
       line_width: { __value__: 4, __metadata__: { type: 'number', min: 1, max: 10, step: 1 } },
       z_offset: {
         __value__: 0,
@@ -74,6 +77,16 @@ export class PathPlugin extends VisualizationPlugin {
       show_points: { __value__: false, __metadata__: { type: 'boolean' } },
       point_size: { __value__: 0.06, __metadata__: { type: 'number', min: 0.01, max: 1, step: 0.01 } },
       point_color: { __value__: '#ffaa00', __metadata__: { type: 'color' } },
+    };
+  }
+
+  // 全局路径（/get_global_route 服务拉取的拓扑路线）默认样式：橙色线 + 显示拓扑点，
+  // 与订阅的规划路径（绿色）视觉区分；用户在 Config Panel 添加该话题配置后可覆盖
+  static getGlobalRouteConfigTemplate() {
+    return {
+      ...PathPlugin.getConfigTemplate(),
+      line_color: { __value__: '#ff8800', __metadata__: { type: 'color' } },
+      show_points: { __value__: true, __metadata__: { type: 'boolean' } },
     };
   }
 }

@@ -51,11 +51,13 @@ data_source_manager.add_data_callback(on_data_received)
 
 # --- API路由 ---
 # 导入并包含各个模块的路由
-from api import api_data, api_topics, api_params
+from api import api_data, api_topics, api_params, api_map, api_service
 
 app.include_router(api_data.router, prefix="/api", tags=["Data & Connection"])
 app.include_router(api_topics.router, prefix="/api", tags=["Topics & WebSocket"])
 app.include_router(api_params.router, prefix="/api/params", tags=["Parameters"])
+app.include_router(api_map.router, prefix="/api", tags=["Host Map"])
+app.include_router(api_service.router, prefix="/api", tags=["Service Call"])
 
 # --- 启动 ---
 if __name__ == "__main__":

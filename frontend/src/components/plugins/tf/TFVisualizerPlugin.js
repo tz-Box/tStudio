@@ -3,7 +3,26 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { VisualizationPlugin } from '../base/VisualizationPlugin';
 import { tfManager } from '../../../services/TFManager';
-import { Text } from '@react-three/drei';
+import { Text, Line } from '@react-three/drei';
+
+// 加粗版坐标轴：axesHelper 的 linewidth 在 WebGL 下无效（恒 1px），
+// 改用 drei Line（Line2/LineMaterial）支持真实像素线宽
+function ThickAxes({ scale, width = 2, visible }) {
+  const axes = useMemo(() => [
+    { color: '#ff0000', points: [[0, 0, 0], [scale, 0, 0]] },   // X 红
+    { color: '#00ff00', points: [[0, 0, 0], [0, scale, 0]] },   // Y 绿
+    { color: '#0000ff', points: [[0, 0, 0], [0, 0, scale]] },   // Z 蓝
+  ], [scale]);
+
+  if (!visible) return null;
+  return (
+    <group>
+      {axes.map(a => (
+        <Line key={a.color} points={a.points} color={a.color} lineWidth={width} />
+      ))}
+    </group>
+  );
+}
 
 function ParentChildEdge({ parentId, childId, tfManager, config }) {
   const attrRef = useRef();
@@ -63,13 +82,18 @@ function Frame({ frameId, config, tfManager, isRoot = false }) {
   });
 
   const children = tfManager.getChildren(frameId);
+  const scale = config?.marker_scale?.__value__ ?? 0.5;
 
   return (
     <group ref={groupRef}>
-      <axesHelper args={[config?.marker_scale?.__value__ ?? 0.5]} visible={!!config?.show_axes?.__value__} />
+      <ThickAxes
+        scale={scale}
+        width={config?.axes_width?.__value__ ?? 4}
+        visible={!!config?.show_axes?.__value__}
+      />
       <Text
-        position={[0, 0.1, 0]} // Position text slightly above the origin
-        fontSize={0.1}
+        position={[0, 0.2 * scale, 0]} // Position text slightly above the origin
+        fontSize={0.2 * scale}
         color="white"
         anchorX="center"
         anchorY="middle"
@@ -133,13 +157,20 @@ class TFVisualizerPlugin extends VisualizationPlugin {
         __value__: true,
         __metadata__: { type: 'boolean' },
       },
+      axes_width: {
+        __value__: 4,
+        __metadata__: {
+          type: 'number', min: 1, max: 10, step: 0.5,
+          description: '坐标轴线宽（像素）：axesHelper 在 WebGL 下恒 1px，此参数控制加粗后的线宽',
+        },
+      },
       show_arrows: {
         __value__: true,
         __metadata__: { type: 'boolean' },
       },
       marker_scale: {
-        __value__: 0.5,
-        __metadata__: { type: 'number', min: 0.1, max: 5, step: 0.1 },
+        __value__: 1.0,
+        __metadata__: { type: 'number', min: 0.1, max: 20, step: 0.1 },
       },
       marker_alpha: {
         __value__: 0.9,

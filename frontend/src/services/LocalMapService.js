@@ -1,7 +1,8 @@
 /**
  * LocalMapService —— 本地 PCD 地图加载服务（单例）
  *
- * 数据源：用户通过 File 菜单选择的本地 .pcd 文件（不走 rosbridge）。
+ * 数据源：用户通过 File 菜单选择的本地 .pcd 文件，或从目标主机文件服务
+ * 拉取的 .pcd（经后端 /api/map/host 代理，同样不走 rosbridge）。
  *
  * 职责：
  * 1. 读取 File → ArrayBuffer，交给 pcdParse.worker 在 worker 线程解析
@@ -80,15 +81,22 @@ export class LocalMapService {
     if (!/\.pcd$/i.test(file.name)) {
       throw new Error(`不支持的文件类型: ${file.name}（仅支持 .pcd）`);
     }
+    await this.loadBuffer(await file.arrayBuffer(), file.name);
+  }
 
+  /**
+   * 解析并装载一段 PCD 原始字节（本地文件 / 目标主机拉取的地图共用入口）。
+   * 成功后 visible 置 true 并通知订阅者。
+   * @throws {Error} 解析失败
+   */
+  async loadBuffer(buffer, fileName) {
     this.loading = true;
     this._notify();
     try {
-      const buffer = await file.arrayBuffer();
       const result = await this._parseBuffer(buffer);
-      this.geometryData = { ...result, fileName: file.name };
+      this.geometryData = { ...result, fileName };
       this.visible = true;
-      console.log(`[LocalMap] ✅ 已加载 ${file.name}: ${result.count} 点`);
+      console.log(`[LocalMap] ✅ 已加载 ${fileName}: ${result.count} 点`);
     } finally {
       this.loading = false;
       this.version++;

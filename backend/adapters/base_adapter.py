@@ -174,6 +174,10 @@ class BaseAdapter(ABC):
     async def unsubscribe_topic(self, topic: str) -> bool:
         """取消订阅话题"""
         pass
+
+    async def call_service(self, service: str, service_type: str, args: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """调用数据源上的服务并返回响应 dict（不支持服务调用的适配器返回 None）"""
+        return None
     
     # 通用方法 - 子类可以直接使用
     def add_data_callback(self, callback: Callable):

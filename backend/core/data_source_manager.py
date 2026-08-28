@@ -117,6 +117,12 @@ class DataSourceManager:
             return await self.active_adapter.unsubscribe_topic(topic)
         return False
 
+    async def call_service(self, service: str, service_type: str, args: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """调用当前适配器数据源上的服务（如 rosbridge 的 ROS 服务）"""
+        if self.active_adapter and self.active_adapter.is_connected:
+            return await self.active_adapter.call_service(service, service_type, args)
+        return None
+
     async def publish_tool_event(self, event: Dict[str, Any]) -> bool:
         """将前端工具事件发布到后端适配器（ROS/Mock）"""
         try:

@@ -233,6 +233,38 @@ class ROSAdapter(BaseAdapter):
             print(f"Error unsubscribing from topic {topic}: {e}")
             return False
 
+    async def call_service(self, service: str, service_type: str, args: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """调用 rosbridge 上的 ROS 服务（服务类型需在目标主机已生成可用）
+
+        例如目标主机的 /get_global_route（tron1_bridge_ros2/srv/GetGlobalRoute）
+        返回响应 dict；未连接/超时/服务端报错返回 None。
+        """
+        if not self.is_connected or not self.ros:
+            print(f"Cannot call service {service}: not connected")
+            return None
+        try:
+            future = asyncio.Future()
+
+            def callback(response):
+                if not future.done():
+                    future.set_result(response)
+
+            def error_callback(error):
+                if not future.done():
+                    future.set_exception(Exception(str(error)))
+
+            ros_service = roslibpy.Service(self.ros, service, service_type)
+            ros_service.call(roslibpy.ServiceRequest(args or {}), callback, error_callback)
+
+            response = await asyncio.wait_for(future, timeout=10.0)
+            return dict(response)
+        except asyncio.TimeoutError:
+            print(f"Service call {service} timed out")
+            return None
+        except Exception as e:
+            print(f"Service call {service} failed: {e}")
+            return None
+
     async def _get_topic_type(self, topic: str) -> Optional[str]:
         """获取单个话题的消息类型"""
         try:

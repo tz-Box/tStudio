@@ -112,6 +112,23 @@ cd ~/hh/tStudio && make dev     # 后端 :3500 + 前端 :3000
 2. Topic 面板订阅：`/occupied_map`、`/traversable_map`（**吸附索引必需**）、`/smoothed_path`、`/fastlio/odom`、（可选 `/start_marker`、`/goal_marker` 看算法吸附后的真实点）
 3. 图钉按钮（Publish Point）→ 地图点第一下=起点 → 再点图钉 → 点第二下=终点 → 规划器自动规划
 4. 或：Set Start Pose（绿）/ 2D Nav Goal 拖拽 → Publish
+5. （可选）看原始 PCD 点云地图：File → Load PCD from Host...（见下节）
+6. （可选）显示当前执行的全局路径（拓扑点）：话题管理面板 → **获取全局路径**（可勾选"自动刷新(5s)"）。链路：前端 `POST /api/service/call` → 后端 `ROSAdapter.call_service`（roslibpy）→ 工控机 `/get_global_route`（`tron1_bridge_ros2/srv/GetGlobalRoute`）→ 返回 `nav_msgs/msg/Path` 注入伪话题 `/global_route` → PathPlugin 渲染（含 TF map 系对齐）。服务 `success=false`（无执行中路径）时自动清空显示。通用服务调用接口见 `backend/api/api_service.py`。
+
+### 目标主机 PCD 地图文件服务
+
+地图 .pcd 留在工控机上即可显示，无需拷到操作电脑。工控机侧用 Python 标准库起一个文件服务（零安装）：
+
+```bash
+# 在工控机上执行；端口 8080 可换，目录指向地图所在目录
+python3 -m http.server 8080 --directory /home/xxx/maps
+```
+
+操作电脑浏览器：**File → Load PCD from Host...** → Host 自动预填 rosbridge 连接的工控机 IP（可改）、Port 默认 8080、Path 填相对文件服务根目录的路径（如 `global_map.pcd`）→ Load。
+
+链路：浏览器 → 后端 `GET /api/map/host` 代理（`backend/api/api_map.py`，规避浏览器直连的 CORS 限制，host 缺省取 rosbridge 连接配置）→ 工控机 http.server → 原始二进制回传 → 前端 worker 线程解析（复用本地导入的 `LocalMapService`/`pcdParse.worker` 管线）→ LocalMapOverlay 叠加显示（与本地导入共用 Show/Hide/Clear）。测试：`backend/tests/test_api_map.py`。
+
+**下载限速**：HTTP 拉地图与 rosbridge 共享工控机↔操作电脑链路（尤其 WiFi），不限速会把带宽挤干导致 /tf 等实时话题断流。代理默认限速 **8 MB/s**（`rate_mbps` 参数，弹窗中可改，0=不限速）——大地图多花几秒，话题不断流。
 
 ## 6. 关键设计说明（算法侧 z 值语义）
 

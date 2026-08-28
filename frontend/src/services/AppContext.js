@@ -1,5 +1,6 @@
-import React, { createContext, useState, useEffect, useRef, useContext } from 'react'; // Import useContext
+import React, { createContext, useState, useEffect, useRef, useContext, useCallback } from 'react'; // Import useContext
 import WebSocketManager from './WebSocketManager';
+import ApiService from './ApiService';
 import { tfManager } from './TFManager';
 import { traversableGrid } from './TraversableGridService';
 
@@ -7,6 +8,12 @@ export const AppContext = createContext();
 
 // 后端连接时自动订阅的话题（ROSAdapter.connect 里写死），前端不展示接收日志
 const AUTO_SUBSCRIBED_TOPICS = new Set(['/tf', '/tf_static']);
+
+// 目标主机全局路径服务（tron1_bridge）：调用结果注入此伪话题走 PathPlugin 渲染
+// （PathPlugin 按此话题名区分默认配色，导出保持单一来源）
+export const GLOBAL_ROUTE_TOPIC = '/global_route';
+const GLOBAL_ROUTE_SERVICE = '/get_global_route';
+const GLOBAL_ROUTE_SERVICE_TYPE = 'tron1_bridge_ros2/srv/GetGlobalRoute';
 
 // Export the hook for easy consumption
 export const useAppContext = () => useContext(AppContext);
@@ -270,6 +277,51 @@ export const AppProvider = ({ children }) => {
     setSnapPreview(null);
   };
 
+  // 上次全局路径的点位指纹：内容未变时跳过 setSceneData，自动刷新不触发无谓重渲染
+  const lastRouteFingerprintRef = useRef(null);
+
+  // 清除显示的全局路径（伪话题移出 sceneData）；服务返回无路径时也走这里
+  const clearGlobalRoute = useCallback(() => {
+    lastRouteFingerprintRef.current = null;
+    setSceneData(prev => {
+      if (!(GLOBAL_ROUTE_TOPIC in prev)) return prev;
+      const next = { ...prev };
+      delete next[GLOBAL_ROUTE_TOPIC];
+      return next;
+    });
+  }, []);
+
+  // 调用目标主机 /get_global_route 服务，把返回的 nav_msgs/Path 注入 sceneData
+  // （伪话题 /global_route，message_type 按类型分发到 PathPlugin，与订阅话题渲染路径完全一致）
+  const fetchGlobalRoute = useCallback(async () => {
+    const res = await ApiService.callService(GLOBAL_ROUTE_SERVICE, GLOBAL_ROUTE_SERVICE_TYPE);
+    const result = res?.result;
+    const poses = result?.success ? result?.path?.poses : null;
+
+    if (Array.isArray(poses) && poses.length) {
+      const fingerprint = JSON.stringify(poses.map(p => p?.pose?.position));
+      if (fingerprint !== lastRouteFingerprintRef.current) {
+        lastRouteFingerprintRef.current = fingerprint;
+        setSceneData(prev => ({
+          ...prev,
+          [GLOBAL_ROUTE_TOPIC]: {
+            topic: GLOBAL_ROUTE_TOPIC,
+            type: 'generic',
+            message_type: 'nav_msgs/msg/Path',
+            data: result.path,
+            timestamp: Date.now() / 1000,
+          },
+        }));
+        addDebugInfo(`Global route loaded: ${poses.length} waypoints (via ${GLOBAL_ROUTE_SERVICE})`, 'success');
+      }
+      return { ok: true, count: poses.length };
+    }
+
+    // success=false：当前没有正在执行的路径，清掉旧显示
+    clearGlobalRoute();
+    return { ok: false };
+  }, [clearGlobalRoute]);
+
   const value = {
     connectionStatus,
     sceneData,
@@ -322,6 +374,8 @@ export const AppProvider = ({ children }) => {
     publishClickedPoint,
     resetClickedPointCycle,
     clearAllToolsState,
+    fetchGlobalRoute, // 目标主机全局路径服务（/get_global_route）
+    clearGlobalRoute, // 手动清除显示的全局路径
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
